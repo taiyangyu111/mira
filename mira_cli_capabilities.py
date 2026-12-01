@@ -16,7 +16,22 @@ def capability(config, kind, model_id):
         return None
     row = rows[0]
     return {k: deepcopy(row[k]) for k in ('id', 'kind', 'coverage', 'source', 'requestSchema', 'limits',
-             'notChecked', 'notes', 'audioOnlyReference', 'defaults', 'revision', 'resolutionLevels') if k in row}
+             'notChecked', 'notes', 'audioOnlyReference', 'defaults', 'revision', 'resolutionLevels',
+             'imageSizeLimits') if k in row}
+
+
+def image_size_error(values, limits):
+    size = values.get('size') or f"{values.get('width') or 1024}x{values.get('height') or 1024}"
+    try:
+        width, height = map(int, size.lower().split('x', 1))
+    except ValueError:
+        return '尺寸必须为宽x高'
+    pixel_count = width * height
+    if (min(width, height) <= 0 or not limits['minPixels'] <= pixel_count <= limits['maxPixels']
+            or max(width, height) > limits['maxAspectRatio'] * min(width, height)):
+        return (f"当前模型尺寸须在 {limits['minPixels']}–{limits['maxPixels']} 像素内，"
+                f"宽高比须在 1:{limits['maxAspectRatio']} 至 {limits['maxAspectRatio']}:1")
+    return None
 
 
 def check(kind, arguments, call):
@@ -61,6 +76,11 @@ def check(kind, arguments, call):
     for e in Draft202012Validator(schema).iter_errors(effective):
         field = '.'.join(map(str, e.absolute_path)) or '$'
         report['errors'].append({'field': field, 'message': '当前模型规则：' + e.message})
+    if kind == 'image' and rules.get('imageSizeLimits'):
+        effective.setdefault('size', entry['schema']['properties']['size']['default'])
+        error = image_size_error(effective, rules['imageSizeLimits'])
+        if error:
+            report['errors'].append({'field': 'size', 'message': error})
     if kind == 'video' and effective.get('mode') == 'multimodal':
         if rules.get('audioOnlyReference') is False and effective.get('referenceAudios') and not (effective.get('referenceImages') or effective.get('referenceVideos') or effective.get('imageUrl')):
             report['errors'].append({'field': 'referenceAudios', 'message': '该模型不支持仅音频参考，请提供参考图片或视频'})

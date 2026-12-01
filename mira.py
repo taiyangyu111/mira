@@ -76,8 +76,12 @@ def origin(value=None):
 def saved_token(base):
     if token := os.environ.get('MIRA_TOKEN'):
         return token.strip()
-    import keyring
-    return keyring.get_password(KEYRING_SERVICE, base)
+    if __package__:
+        from .mira_cli_auth import system_keyring
+    else:
+        from mira_cli_auth import system_keyring
+    with system_keyring('无法读取系统凭据库，请检查 keyring 配置后重试。') as keyring:
+        return keyring.get_password(KEYRING_SERVICE, base)
 
 
 def response_error(response):
@@ -191,7 +195,11 @@ def _call(operation, arguments=None, *, token=None, base=None, upload_root=None,
             except (ValueError, AttributeError):
                 pass
             raise error
-        return response.json()
+        result = response.json()
+        if operation == 'model-list' and isinstance(result, dict):
+            # Older servers included SMS provider settings in the model catalog.
+            return {key: value for key, value in result.items() if not key.startswith('volcSms')}
+        return result
 
 
 def main():
@@ -371,6 +379,9 @@ def main():
         getattr(options, k, None) for k in ('wait', 'run_file', 'project_id', 'node_id'))
     workflow_exit = 0
     try:
+        if options.operation == 'video-fit':
+            print(json.dumps(downloads.fit_video(options), ensure_ascii=False, indent=2))
+            return
         if options.operation in {'images-download', 'audio-trim'}:
             result = downloads.execute(options, origin(), call)
             print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -480,18 +491,23 @@ def main():
             result = mira_cli_auth.login(origin(), KEYRING_SERVICE, scope=options.scope, label=options.label,
                                          no_browser=options.no_browser, timeout=options.timeout)
         elif options.operation in {'auth-save', 'auth-clear'}:
-            import keyring
+            if __package__:
+                from .mira_cli_auth import system_keyring
+            else:
+                from mira_cli_auth import system_keyring
             base = origin()
             if options.operation == 'auth-save':
                 token = getpass('Mira access token: ').strip()
                 if not token:
                     raise ValueError('请输入访问令牌')
                 account = call('account', token=token, base=base)
-                keyring.set_password(KEYRING_SERVICE, base, token)
+                with system_keyring('无法保存到系统凭据库，请检查 keyring 配置后重试 auth-save。') as keyring:
+                    keyring.set_password(KEYRING_SERVICE, base, token)
                 result = {'account': account['username'], 'origin': base}
             else:
-                if keyring.get_password(KEYRING_SERVICE, base):
-                    keyring.delete_password(KEYRING_SERVICE, base)
+                with system_keyring('无法清除系统凭据，请检查 keyring 配置后重试 auth-clear。') as keyring:
+                    if keyring.get_password(KEYRING_SERVICE, base):
+                        keyring.delete_password(KEYRING_SERVICE, base)
                 result = {'origin': base, 'cleared': True}
         else:
             if options.operation not in {'model-info', 'task-wait', 'task-resume'}:

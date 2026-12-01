@@ -1,4 +1,5 @@
 """CLI browser login: device approval, then store the token in the OS keyring."""
+from contextlib import contextmanager
 import math
 import os
 import re
@@ -10,6 +11,16 @@ import httpx
 PREFIX = '/api/mira-plugin/v1'
 
 
+@contextmanager
+def system_keyring(error):
+    try:
+        import keyring
+        yield keyring
+    except Exception:
+        # Backend exceptions may include a credential target or its value.
+        raise ValueError(error) from None
+
+
 def login(base, service, *, scope='generate', label='Mira CLI', no_browser=False, timeout=300,
           client=None, save=None, opener=None, announce=None, sleep=time.sleep, clock=time.monotonic):
     if not math.isfinite(timeout) or not 1 <= timeout <= 300:
@@ -18,9 +29,9 @@ def login(base, service, *, scope='generate', label='Mira CLI', no_browser=False
         raise ValueError('登录权限或客户端名称无效')
     announce = announce or (lambda msg: print(msg, file=sys.stderr, flush=True))
     if save is None:
-        import keyring
-        if keyring.get_keyring().priority <= 0:
-            raise ValueError('系统凭据库不可用，请先配置 keyring 后重试。')
+        with system_keyring('系统凭据库不可用，请先配置 keyring 后重试。') as keyring:
+            if keyring.get_keyring().priority <= 0:
+                raise ValueError('系统凭据库未配置')
         save = lambda token: keyring.set_password(service, base, token)
     opener = opener or webbrowser.open
     owned = client is None

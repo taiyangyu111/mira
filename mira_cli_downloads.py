@@ -32,6 +32,11 @@ def register(commands):
     trim.add_argument('--end', type=float, required=True, help='终点秒数，至少保留 0.05 秒')
     trim.add_argument('--run-file', type=Path, required=True, help='接续记录；重复使用相同记录不会重复创建节点')
     trim.add_argument('--preview-only', action='store_true', help='只在本机生成 WAV 供试听，不上传、不改变画布')
+    fit = commands.add_parser('video-fit', help='将本机视频等比缩放并补边，输出指定像素尺寸的 MP4 副本')
+    fit.add_argument('--file', type=Path, required=True)
+    fit.add_argument('--output', type=Path, required=True)
+    fit.add_argument('--width', type=int, required=True)
+    fit.add_argument('--height', type=int, required=True)
 
 
 def document(canvas):
@@ -107,6 +112,49 @@ def download_images(options, call):
                     'saved': False, 'message': '部分图片下载失败，未保存残缺 ZIP；修复后重试'}
         publish_file(bundle, destination)
     return {'exitCode': 0, 'output': str(destination), 'imageCount': len(manifest), 'manifest': 'manifest.json'}
+
+
+def fit_video(options):
+    if __package__:
+        from . import mira_cli_media
+    else:
+        import mira_cli_media
+    width, height = options.width, options.height
+    if any(value < 2 or value % 2 for value in (width, height)):
+        raise ValueError('目标宽和高必须为正偶数')
+    source = options.file.expanduser().resolve()
+    destination = options.output.expanduser().resolve()
+    if not source.is_file():
+        raise ValueError('请提供本机视频文件')
+    if destination.suffix.lower() != '.mp4' or destination.exists():
+        raise ValueError('请选择一个尚不存在的 .mp4 输出路径')
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        raise ValueError('请安装 FFmpeg 并将 ffmpeg 和 ffprobe 加入 PATH')
+    # Scale by the display aspect, including non-square source pixels.
+    filters = (
+        f"scale=w='max(2,trunc(min({width},{height}*dar)/2)*2)'"
+        f":h='max(2,trunc(min({height},{width}/dar)/2)*2)',"
+        f"setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    )
+    with tempfile.TemporaryDirectory(prefix='mira-fit-', dir=destination.parent) as temp:
+        converted = Path(temp) / 'result.mp4'
+        try:
+            result = subprocess.run([
+                ffmpeg, '-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe',
+                '-i', str(source), '-map', '0:V:0', '-map', '0:a?', '-vf', filters,
+                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+                '-n', str(converted),
+            ], capture_output=True, timeout=900)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError('视频适配超时，请先缩短素材') from exc
+        if result.returncode:
+            raise ValueError('视频适配失败：' + result.stderr.decode('utf-8', errors='replace')[-1000:])
+        report = mira_cli_media.inspect(converted, expected={'width': width, 'height': height})
+        if not report['passed']:
+            raise ValueError('转换后的文件未通过尺寸验收')
+        publish_file(converted, destination)
+    return {'output': str(destination), 'bytes': destination.stat().st_size, 'actual': report['actual']}
 
 
 def trim_file(source, output, start, end):

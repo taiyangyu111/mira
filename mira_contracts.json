@@ -418,7 +418,7 @@
           "duration": {
             "default": 5,
             "maximum": 30,
-            "minimum": 4,
+            "minimum": 1,
             "title": "Duration",
             "type": "number",
             "description": "视频时长（秒）"

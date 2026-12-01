@@ -21,7 +21,7 @@ def capability(config, kind, model_id):
 
 
 def image_size_error(values, limits):
-    size = values.get('size') or f"{values.get('width') or 1024}x{values.get('height') or 1024}"
+    size = support.image_size(values) or '1024x1024'
     try:
         width, height = map(int, size.lower().split('x', 1))
     except ValueError:
@@ -29,7 +29,7 @@ def image_size_error(values, limits):
     pixel_count = width * height
     if (min(width, height) <= 0 or not limits['minPixels'] <= pixel_count <= limits['maxPixels']
             or max(width, height) > limits['maxAspectRatio'] * min(width, height)):
-        return (f"当前模型尺寸须在 {limits['minPixels']}–{limits['maxPixels']} 像素内，"
+        return (f"尺寸 {width}×{height} 超出当前模型支持范围。像素数须在 {limits['minPixels']}–{limits['maxPixels']} 内，"
                 f"宽高比须在 1:{limits['maxAspectRatio']} 至 {limits['maxAspectRatio']}:1")
     return None
 
@@ -63,6 +63,8 @@ def check(kind, arguments, call):
         return report
     report.update(modelChecked=True, capabilityRevision=rules.get('revision'), coverage=rules.get('coverage', 'partial'))
     effective = {**rules.get('defaults', {}), **values}
+    if kind == 'image' and (size := support.image_size(values)) is not None:
+        effective['size'] = size
     # These are explicit server normalization aliases, not silent resolution changes.
     if kind == 'video':
         effective['resolution'] = str(effective.get('resolution') or '720p').strip().lower()
@@ -77,7 +79,6 @@ def check(kind, arguments, call):
         field = '.'.join(map(str, e.absolute_path)) or '$'
         report['errors'].append({'field': field, 'message': '当前模型规则：' + e.message})
     if kind == 'image' and rules.get('imageSizeLimits'):
-        effective.setdefault('size', entry['schema']['properties']['size']['default'])
         error = image_size_error(effective, rules['imageSizeLimits'])
         if error:
             report['errors'].append({'field': 'size', 'message': error})

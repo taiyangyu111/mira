@@ -45,6 +45,29 @@ def _nonfinite(value):
     return False
 
 
+def image_size(arguments):
+    size = arguments.get('size')
+    if size:
+        return size
+    width, height = arguments.get('width'), arguments.get('height')
+    if width is not None or height is not None:
+        return f'{1024 if width is None else width}x{1024 if height is None else height}'
+    return None
+
+
+def normalize_image_request(operation, arguments):
+    """Keep quote and generation dimensions explicit on older sites as well."""
+    size = image_size(arguments)
+    if operation == 'image-generate':
+        if size is not None:
+            arguments['size'] = size
+    elif operation == 'generation-quote' and arguments.get('type') == 'image':
+        explicit_size = arguments.pop('size', None)
+        if size and (explicit_size or arguments.get('imageResolutionMode') != 'preset'):
+            width, height = map(int, size.lower().split('x', 1))
+            arguments.update(width=width, height=height, imageResolutionMode='custom')
+
+
 def validate_arguments(operation, arguments):
     from jsonschema import Draft202012Validator, FormatChecker
     entry = contracts()[operation]
@@ -91,19 +114,20 @@ def validate_arguments(operation, arguments):
         value = values.get(key)
         if isinstance(value, str) and (value in {'.', '..'} or '/' in value or '\\' in value):
             error(key, '资源 ID 不能包含路径')
-    if operation == 'image-generate':
-        if isinstance(values.get('prompt'), str) and not values['prompt'].strip():
-            error('prompt', '提示词不能为空或全为空格')
+    if operation == 'image-generate' or (operation == 'generation-quote' and values.get('type') == 'image'):
         size = values.get('size')
         if isinstance(size, str) and size:
             if not re.fullmatch(r'\d+[xX]\d+', size):
                 error('size', '请使用 1024x1024 这样的尺寸格式')
             elif not all(64 <= int(x) <= 12288 for x in size.lower().split('x')):
                 error('size', '宽和高必须在 64 到 12288 像素之间；所选模型可能有更严格限制')
-        if ('width' in values or 'height' in values) and 'size' not in values:
-            warnings.append('服务端默认 size=1024x1024，会覆盖 width/height；请显式填写 size，或用 size=null 保留宽高。')
+    if operation == 'image-generate':
+        if isinstance(values.get('prompt'), str) and not values['prompt'].strip():
+            error('prompt', '提示词不能为空或全为空格')
         if 'n' in values and 'numImages' in values and values['n'] != values['numImages']:
             error('n', '与 numImages 不一致，请只保留一个数量字段')
+    if operation == 'generation-quote' and values.get('type') != 'image' and 'size' in values:
+        error('size', '只有图片报价支持填写 size')
     if operation == 'video-generate':
         refs = any(values.get(k) for k in ('firstFrameImage', 'lastFrameImage', 'referenceImages', 'referenceVideos', 'referenceAudios', 'imageUrl'))
         if not refs and not str(values.get('prompt') or '').strip():

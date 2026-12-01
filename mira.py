@@ -13,6 +13,11 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+if __package__:
+    from . import mira_cli_support as cli
+else:
+    import mira_cli_support as cli
+
 DEFAULT_ORIGIN = 'http://127.0.0.1:8091'
 AUTH = '/api/mira-plugin/v1'
 CANVAS = '/canvas/api'
@@ -117,6 +122,8 @@ def _call(operation, arguments=None, *, token=None, base=None, upload_root=None,
     }
     method, path, _ = (internal if operation in internal else OPERATIONS)[operation]
     arguments = dict(arguments or {})
+    if operation in {'image-generate', 'generation-quote'}:
+        cli.normalize_image_request(operation, arguments)
     if operation == 'asset-import' and str(arguments.get('asset_id', '')).startswith('person:'):
         raise ValueError('这是人物集合 ID；请先运行 asset-contents，选择返回的 importId 再 asset-import')
     if operation == 'canvas-create' and (not isinstance(arguments.get('title'), str) or not arguments['title'].strip()):
@@ -208,10 +215,8 @@ def main():
     if hasattr(sys.stderr, 'reconfigure'):
         sys.stderr.reconfigure(encoding='utf-8')
     if __package__:
-        from . import mira_cli_support as cli
         from . import mira_cli_jobs as jobs
     else:
-        import mira_cli_support as cli
         import mira_cli_jobs as jobs
     parser = argparse.ArgumentParser(prog='mira', description='Mira CLI 创作工具')
     version = Path(__file__).with_name('VERSION').read_text(encoding='utf-8').strip()

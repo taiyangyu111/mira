@@ -250,7 +250,7 @@
         "size": "1024x1024",
         "numImages": 1
       },
-      "notes": "model 可省略使用服务默认值；建议先用 model-list 查询当前启用的模型。image 为参考图地址或地址列表。size 优先于 width/height，n 优先于 numImages。模型专属限制以服务端为准。"
+      "notes": "model 可省略使用服务默认值；建议先用 model-list 查询当前启用的模型。image 为参考图地址或地址列表。显式 size 优先，仅填写 width/height 时使用指定宽高，n 优先于 numImages。模型专属限制以服务端为准。"
     },
     "video-generate": {
       "schema": {
@@ -638,6 +638,32 @@
           }
         },
         "properties": {
+          "canvasProjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Canvasprojectid"
+          },
+          "canvasNodeId": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Canvasnodeid"
+          },
           "model": {
             "default": "deepseek-v4-flash-260425",
             "title": "Model",
@@ -783,7 +809,10 @@
         "type": "object",
         "additionalProperties": false
       },
-      "aliases": {},
+      "aliases": {
+        "canvas_project_id": "canvasProjectId",
+        "canvas_node_id": "canvasNodeId"
+      },
       "example": {
         "messages": [
           {
@@ -917,6 +946,32 @@
             "default": false,
             "title": "Enable Subtitle",
             "type": "boolean"
+          },
+          "canvasProjectId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Canvasprojectid"
+          },
+          "canvasNodeId": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Canvasnodeid"
           }
         },
         "required": [
@@ -926,7 +981,10 @@
         "type": "object",
         "additionalProperties": false
       },
-      "aliases": {},
+      "aliases": {
+        "canvas_project_id": "canvasProjectId",
+        "canvas_node_id": "canvasNodeId"
+      },
       "example": {
         "text_prompt": "轻柔的钢琴旋律，温暖安静",
         "format": "mp3"
@@ -1474,6 +1532,20 @@
             "title": "Imageresolutionmode",
             "type": "string"
           },
+          "size": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Size",
+            "description": "图片尺寸，如 1024x1024"
+          },
           "width": {
             "anyOf": [
               {
@@ -1682,7 +1754,7 @@
         "model": "替换为实际模型ID",
         "numImages": 1
       },
-      "notes": "只查询报价。Seed Audio 1.0 按原始成品时长计费，提供 durationSeconds 可预估总积分，creditsPerSecond 表示每秒积分。estimateAvailable=false 表示没有预估总价。"
+      "notes": "只查询报价。图片自定义尺寸可填写 size 或 width/height。Seed Audio 1.0 按原始成品时长计费，提供 durationSeconds 可预估总积分，creditsPerSecond 表示每秒积分。estimateAvailable=false 表示没有预估总价。"
     },
     "account": {
       "schema": {

@@ -37,8 +37,8 @@ def image_size_error(values, limits):
 def check(kind, arguments, call):
     from jsonschema import Draft202012Validator
     operation = kind + '-generate'
-    if kind not in ('image', 'video'):
-        raise ValueError('模型规则检查目前支持 image/video')
+    if kind not in ('image', 'video', 'audio'):
+        raise ValueError('模型规则检查目前支持 image、video、audio')
     report = support.validate_arguments(operation, arguments)
     report.update(scope='local', modelChecked=False, submitted=False)
     if not report['valid']:
@@ -49,6 +49,15 @@ def check(kind, arguments, call):
         if alias in values:
             values[target] = values.pop(alias)
     model = values.get('model', entry['schema']['properties']['model']['default'])
+    if kind == 'audio':
+        rows = support.audio_model_rows(call('audio-model-options', {}))
+        report.update(model=model, scope='server-catalog')
+        if not any(row['id'] == model for row in rows):
+            report['errors'].append({'field': 'model', 'message': '当前站点未开放此音频模型'})
+            report['valid'] = False
+            return report
+        report.update(modelChecked=True, coverage='model-availability-and-local-parameters')
+        return report
     config = call('model-list', {})
     try:
         row = support.model_view(config, kind=kind, model=model)

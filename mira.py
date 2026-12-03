@@ -32,6 +32,7 @@ OPERATIONS = {
     'asset-import': ('POST', CANVAS + '/mira/assets/{asset_id}/import', '将已有 Mira 资产导入画布素材'),
     'asset-upload': ('POST', CANVAS + '/media/references', '上传图片、视频或音频参考素材'),
     'model-list': ('GET', CANVAS + '/ai/config', '读取 Mira 画布模型配置'),
+    'audio-model-options': ('GET', CANVAS + '/ai/audio/seed/options', '查询可用的 Seed Audio 模型及每秒积分'),
     'generation-quote': ('POST', CANVAS + '/ai/generation/quote', '查询生成前估价及音频计价单价'),
     'white-model-options': ('GET', CANVAS + '/ai/videos/white-model/options', '查询当前站点白模转换是否开放'),
     'white-model-quote': ('POST', CANVAS + '/ai/videos/white-model/quote', '查询白模转换费用，无法估价不代表免费'),
@@ -96,7 +97,9 @@ def response_error(response):
     except ValueError:
         return '服务返回了非 JSON 响应'
     if isinstance(body, dict):
-        body = next((body[key] for key in ('detail', 'message', 'error') if body.get(key)), None)
+        diagnostic = cli.public_error_details(body.get('errorDetails')) or cli.public_error_details(body.get('detail'))
+        body = diagnostic if str((diagnostic or {}).get('code', '')).startswith('SEED_AUDIO_15_') else next(
+            (body[key] for key in ('detail', 'message', 'error') if body.get(key)), None)
     if not body:
         return '服务未提供具体错误原因'
     return (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))[:4000]
@@ -209,6 +212,17 @@ def _call(operation, arguments=None, *, token=None, base=None, upload_root=None,
         return result
 
 
+def read_audio_catalog(*, required=False):
+    try:
+        return cli.audio_model_rows(call('audio-model-options', {}))
+    except MiraHTTPError as exc:
+        if required and exc.status_code in {403, 404, 405}:
+            raise ValueError('当前站点尚未开放 CLI 音频模型查询，无法确认 Seed Audio 1.5 可用。请求未提交。') from exc
+        if not required and exc.status_code in {403, 404, 405}:
+            return None
+        raise
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -300,8 +314,8 @@ def main():
     storyboard.add_argument('--y', type=float, help='可选起点；默认放到已有内容下方')
     storyboard_apply = commands.add_parser('storyboard-apply', help='应用保存的布局计划，只新增节点和连线，不生成')
     storyboard_apply.add_argument('--file', type=Path, required=True, help='storyboard-plan 保存的计划；重试沿用原文件')
-    check = commands.add_parser('generation-check', help='读取当前模型规则，检查图片/视频参数，不生成')
-    check.add_argument('--kind', choices=['image', 'video'], required=True)
+    check = commands.add_parser('generation-check', help='读取当前模型规则，检查图片、视频或音频参数，不生成')
+    check.add_argument('--kind', choices=['image', 'video', 'audio'], required=True)
     check_inputs = check.add_mutually_exclusive_group(required=True)
     check_inputs.add_argument('--file', type=Path)
     check_inputs.add_argument('--json')
@@ -539,6 +553,12 @@ def main():
                         print('提示：' + warning, file=sys.stderr)
                 if options.operation in GENERATION_OPERATIONS and not options.confirm_spend:
                     raise ValueError('此操作可能消耗积分，请先查看报价并传入 --confirm-spend')
+                if arguments.get('model') == cli.SEED_AUDIO_15 and (
+                    options.operation == 'audio-generate'
+                    or (options.operation == 'generation-quote' and arguments.get('type') == 'audio')
+                ):
+                    if not any(row['id'] == cli.SEED_AUDIO_15 for row in read_audio_catalog(required=True)):
+                        raise ValueError('当前站点未启用 Seed Audio 1.5，请检查站点版本和模型配置。请求未提交。')
                 if options.operation == 'video-white-model':
                     arguments['confirmSpend'] = True
                 if getattr(options, 'check_model', False):
@@ -575,7 +595,17 @@ def main():
                                               poll_interval=options.poll_interval, wait=wait_requested)
                     workflow_exit = result['exitCode']
                 else:
-                    result = call('model-list' if options.operation == 'model-info' else options.operation, arguments)
+                    model = getattr(options, 'model', None)
+                    audio_query = options.operation in {'model-list', 'model-info'} and (
+                        getattr(options, 'kind', None) == 'audio'
+                        or (options.operation == 'model-info' and model in {
+                            cli.SEED_AUDIO_10, cli.SEED_AUDIO_15, 'Seed Audio 1.0', 'Seed Audio 1.5'})
+                    )
+                    audio_rows = read_audio_catalog() if audio_query else None
+                    if audio_rows is not None:
+                        result = {'miraModels': {'audios': audio_rows}}
+                    else:
+                        result = call('model-list' if options.operation == 'model-info' else options.operation, arguments)
                 response_received = True
                 if stream:
                     json.dump(result, stream, ensure_ascii=False, indent=2)

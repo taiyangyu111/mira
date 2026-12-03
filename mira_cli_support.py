@@ -7,6 +7,12 @@ from pathlib import Path
 import re
 
 
+SEED_AUDIO_15 = 'doubao-seed-audio-1-5-261128'
+SEED_AUDIO_10 = 'seed-audio-1.0'
+SEED_AUDIO_15_SAMPLE_RATES = (8000, 16000, 24000, 32000, 44100, 48000)
+SEED_AUDIO_15_FORMATS = ('mp3', 'wav', 'pcm', 'ogg_opus')
+
+
 @lru_cache(maxsize=1)
 def contracts():
     return json.loads(Path(__file__).with_name('mira_contracts.json').read_text(encoding='utf-8'))['commands']
@@ -159,8 +165,39 @@ def validate_arguments(operation, arguments):
             error('messages', '至少需要一条 role=user 的消息')
         if values.get('stream') is True:
             error('stream', '当前 CLI 只支持非流式 JSON 响应，请使用 false')
-    if operation == 'audio-generate' and isinstance(values.get('text_prompt'), str) and not values['text_prompt'].strip():
-        error('text_prompt', '提示词不能为空或全为空格')
+    if operation == 'audio-generate':
+        prompt = values.get('text_prompt')
+        refs = values.get('references')
+        if isinstance(prompt, str) and not prompt.strip():
+            error('text_prompt', '提示词不能为空或全为空格')
+        if values.get('model') != SEED_AUDIO_15:
+            if isinstance(prompt, str) and len(prompt) > 3000:
+                error('text_prompt', 'Seed Audio 1.0 提示词最多 3000 字')
+            if isinstance(refs, list) and len(refs) > 3:
+                error('references', 'Seed Audio 1.0 最多支持 3 项参考素材')
+        else:
+            fmt = values.get('format', 'mp3')
+            rate = values.get('sample_rate', 24000)
+            if fmt not in SEED_AUDIO_15_FORMATS:
+                error('format', 'Seed Audio 1.5 支持 mp3、wav、pcm、ogg_opus')
+            if rate not in SEED_AUDIO_15_SAMPLE_RATES or (fmt == 'ogg_opus' and rate != 48000):
+                error('sample_rate', 'Seed Audio 1.5 支持 8000、16000、24000、32000、44100、48000 Hz；ogg_opus 仅支持 48000 Hz')
+            if isinstance(refs, list):
+                kinds = []
+                for i, item in enumerate(refs):
+                    if not isinstance(item, dict):
+                        continue
+                    inputs = [key for key in ('speaker', 'audio_url', 'audio_data', 'image_url', 'image_data') if item.get(key)]
+                    if len(inputs) != 1:
+                        error(f'references.{i}', '每项 Seed Audio 1.5 参考素材只能指定一种来源')
+                    else:
+                        kinds.append('image' if inputs[0].startswith('image') else 'audio')
+                if 'image' in kinds and len(kinds) > 1:
+                    error('references', 'Seed Audio 1.5 只支持 1 张参考图，图片与音频不能混用')
+    if operation == 'generation-quote' and values.get('type') == 'audio' and values.get('model') == SEED_AUDIO_15:
+        duration = values.get('durationSeconds')
+        if type(duration) in (int, float) and duration > 360:
+            error('durationSeconds', 'Seed Audio 1.5 预计时长不能超过 360 秒')
     if operation == 'material-authenticate':
         key = 'id' if values.get('source') == 'material' else 'url'
         if values.get('source') in {'material', 'generated', 'library'} and not values.get(key):
@@ -218,6 +255,14 @@ def task_billing(result):
     return None
 
 
+def public_error_details(value):
+    if not isinstance(value, dict) or value.get('schemaVersion') != 1:
+        return None
+    return {'schemaVersion': 1, **{key: item[:1000] for key, item in value.items()
+            if isinstance(item, str) and key in {'code', 'title', 'stage', 'message', 'taskId',
+                                               'providerCode', 'providerMessage', 'requestId', 'diagnosticNote'}}}
+
+
 def task_view(result):
     task = result.get('task') or result
     view = {'taskId': result.get('task_id') or result.get('taskId') or task.get('id'),
@@ -226,7 +271,17 @@ def task_view(result):
             'error': task.get('error_message') or task.get('errorMessage') or result.get('message')}
     if billing := task_billing(result):
         view['billing'] = billing
+    if details := public_error_details(task.get('errorDetails') or task.get('error_details')):
+        view['errorDetails'] = details
     return view
+
+
+def audio_model_rows(options):
+    if not isinstance(options, dict) or not isinstance(options.get('models'), list):
+        raise ValueError('站点未返回有效的音频模型列表')
+    return [{**{key: item[key] for key in ('id', 'creditsPerSecond', 'priceLabel', 'maxAudioReferences') if key in item},
+             'label': item.get('name', item['id'])}
+            for item in options['models'] if isinstance(item, dict) and isinstance(item.get('id'), str)]
 
 
 def model_view(config, kind=None, model=None):
@@ -239,7 +294,7 @@ def model_view(config, kind=None, model=None):
             continue
         for item in catalog.get(key, []):
             # Allowlist public fields: never copy arbitrary provider configuration.
-            row = {k: item[k] for k in ('id', 'upstream', 'label', 'resolutions', 'provider') if k in item}
+            row = {k: item[k] for k in ('id', 'upstream', 'label', 'resolutions', 'provider', 'creditsPerSecond', 'priceLabel', 'maxAudioReferences') if k in item}
             row['kind'] = category
             rows.append(row)
     if model:
@@ -260,6 +315,12 @@ def model_view(config, kind=None, model=None):
         if rules:
             row['capabilities'] = rules
             row['limits'] = rules.get('limits', row['limits'])
+        if row['id'] == SEED_AUDIO_15:
+            row['limits'].update(referenceImages=1, referenceAudios=6, referenceVideos=0, outputCount=1,
+                                 mediaFormats=list(SEED_AUDIO_15_FORMATS), sampleRates=list(SEED_AUDIO_15_SAMPLE_RATES),
+                                 maxDurationSeconds=360)
+            row['notes'] += ['最多 6 条参考音频或 1 张参考图。OGG Opus 仅支持 48000 Hz。',
+                             '需要人声时，请在提示词中填写完整台词。']
         return row
     warnings = []
     if (kind is None or kind == 'audio') and 'audios' not in catalog:

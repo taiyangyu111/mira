@@ -824,6 +824,16 @@
       },
       "notes": "messages 至少含一条 user 消息。当前 CLI 仅支持非流式 JSON 响应，请使用 stream=false。"
     },
+    "audio-model-options": {
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "example": {},
+      "notes": "查询当前站点开放的 Seed Audio 模型和当前账号的每秒积分。"
+    },
     "audio-generate": {
       "schema": {
         "$defs": {
@@ -895,8 +905,18 @@
           }
         },
         "properties": {
+          "model": {
+            "default": "seed-audio-1.0",
+            "enum": [
+              "seed-audio-1.0",
+              "doubao-seed-audio-1-5-261128"
+            ],
+            "title": "Model",
+            "type": "string",
+            "description": "模型 ID，model-list 查询当前可用值"
+          },
           "text_prompt": {
-            "maxLength": 3000,
+            "maxLength": 10000,
             "minLength": 1,
             "title": "Text Prompt",
             "type": "string",
@@ -906,10 +926,24 @@
             "items": {
               "$ref": "#/$defs/SeedAudioReference"
             },
-            "maxItems": 3,
+            "maxItems": 6,
             "title": "References",
             "type": "array",
             "description": "音频参考对象数组"
+          },
+          "durationSeconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 360,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Durationseconds"
           },
           "format": {
             "default": "mp3",
@@ -982,14 +1016,18 @@
         "additionalProperties": false
       },
       "aliases": {
+        "duration_seconds": "durationSeconds",
         "canvas_project_id": "canvasProjectId",
         "canvas_node_id": "canvasNodeId"
       },
       "example": {
-        "text_prompt": "轻柔的钢琴旋律，温暖安静",
-        "format": "mp3"
+        "model": "doubao-seed-audio-1-5-261128",
+        "text_prompt": "用轻柔的语气朗读：「保持好奇，继续出发。」",
+        "format": "wav",
+        "sample_rate": 44100,
+        "durationSeconds": 4
       },
-      "notes": "text_prompt 必填；references 最多 3 项，字段见 --schema。服务端音频接口负责解释提示词。"
+      "notes": "省略 model 使用 Seed Audio 1.0。1.5 需站点已开通，最多 6 条参考音频或 1 张参考图。需要人声时填写完整台词。durationSeconds 是预计成品时长，实际积分按上游计费时长结算。"
     },
     "canvas-create": {
       "schema": {
@@ -1219,6 +1257,19 @@
             "type": "integer",
             "description": "读取画布返回的当前 version"
           },
+          "responseMode": {
+            "anyOf": [
+              {
+                "const": "geometryAck",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Responsemode"
+          },
           "actions": {
             "items": {
               "$ref": "#/$defs/CanvasAction"
@@ -1246,7 +1297,8 @@
       },
       "aliases": {
         "operation_id": "operationId",
-        "base_version": "baseVersion"
+        "base_version": "baseVersion",
+        "response_mode": "responseMode"
       },
       "example": {
         "project_id": "11111111-1111-4111-8111-111111111111",
@@ -1754,7 +1806,7 @@
         "model": "替换为实际模型ID",
         "numImages": 1
       },
-      "notes": "只查询报价。图片自定义尺寸可填写 size 或 width/height。Seed Audio 1.0 按原始成品时长计费，提供 durationSeconds 可预估总积分，creditsPerSecond 表示每秒积分。estimateAvailable=false 表示没有预估总价。"
+      "notes": "只查询报价。图片自定义尺寸可填写 size 或 width/height。Seed Audio 使用模型 ID 报价，提供 durationSeconds 可预估总积分，creditsPerSecond 表示每秒积分。estimateAvailable=false 表示没有预估总价。"
     },
     "account": {
       "schema": {

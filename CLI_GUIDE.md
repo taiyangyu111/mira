@@ -209,7 +209,17 @@ python mira.py image-generate --file image.json --confirm-spend --wait --project
 
 参数文件仍只放生成参数。`--project-id`、`--node-id` 是 CLI 选项，必须成对出现。CLI 会在提交前检查节点存在、节点类型与生成类型一致。请先通过 `generation-quote` 查看报价；等待功能不会替你确认消费。
 
-Seed Audio 1.0 报价使用 `{"type":"audio","model":"seed-audio-1.0"}`，返回 `creditsPerSecond`（每秒积分）。如果能估计成品时长，可加 `"durationSeconds": 5` 获取预估总积分。实际用量按上游返回的原始成品时长结算。
+### Seed Audio 1.5
+
+先用 `audio-model-options` 查看当前站点开放的模型，或用 `model-info --kind audio --model doubao-seed-audio-1-5-261128` 查看参数和素材上限。Seed Audio 1.5 需要站点先部署对应模型；省略 `model` 时仍使用 Seed Audio 1.0。
+
+```powershell
+python mira.py generation-check --kind audio --file audio.json
+python mira.py generation-quote --json '{"type":"audio","model":"doubao-seed-audio-1-5-261128","durationSeconds":4}'
+python mira.py audio-generate --file audio.json --confirm-spend --wait
+```
+
+`audio.json` 可用 `python mira.py audio-generate --example` 生成示例。需要人声时，请在 `text_prompt` 中写入完整台词。最多可引用 6 条音频或 1 张图片。已知预计成品时长时，填入 `durationSeconds` 可查询总报价。未提供时长时可查看 `creditsPerSecond`。实际结算以供应商返回的计费时长为准。生成失败后可通过原任务记录查看上游错误码和请求编号。
 
 只等待结果，不回填：
 

@@ -2,7 +2,7 @@
 
 
 
-通过命令行访问 Mira 账号、画布、素材和创作任务。当前版本：**v0.9.11**。
+通过命令行访问 Mira 账号、画布、素材和创作任务。当前版本：**v0.9.12**。
 
 
 
@@ -10,13 +10,20 @@
 
 
 
-手动下载与留存可选 [mira-cli-v0.9.11.zip](https://github.com/taiyangyu111/mira/releases/download/v0.9.11/mira-cli-v0.9.11.zip)，与 `mira-cli.zip` 内容完全一致。固定名称链接供 AI 自动安装使用；GitHub 的 `Source code` 为源码归档，安装请使用 CLI 压缩包。
+手动下载与留存可选 [mira-cli-v0.9.12.zip](https://github.com/taiyangyu111/mira/releases/download/v0.9.12/mira-cli-v0.9.12.zip)，与 `mira-cli.zip` 内容完全一致。固定名称链接供 AI 自动安装使用；GitHub 的 `Source code` 为源码归档，安装请使用 CLI 压缩包。
 
 
 
 此下载包仅包含 CLI。需要 Python 3.11 或更高版本，以及可访问的 Mira 服务。浏览器登录后自动保存凭据，无需手动复制令牌。
 
 
+
+## v0.9.12 更新 Seed Audio 1.5
+
+- 使用 `audio-model-options` 查询当前站点开放的音频模型。
+- `audio-generate` 支持指定 Seed Audio 1.5，可查询预估积分、接续任务并查看错误详情。省略模型时仍使用 Seed Audio 1.0。
+- Seed Audio 1.5 需要站点部署配套后端并配置模型。请先通过模型查询确认站点支持。
+- GitHub 与 CNB 提供同一份压缩包。
 
 ## v0.9.11 更新 统一图片尺寸检查
 

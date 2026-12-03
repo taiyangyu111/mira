@@ -594,7 +594,10 @@ class Runner:
                     self.sync_status(state, path)
                     return self.finish(state, path, 'generation_failed', state['taskError'])
                 if status == 'uncertain':
-                    return self.finish(state, path, 'submission_unknown', (response.get('error') or {}).get('message') or '原任务结果待核对；保留排队回执接续，不要重新生成')
+                    error = response.get('error') or {}
+                    if isinstance(error.get('errorDetails'), dict):
+                        state['taskErrorDetails'] = error['errorDetails']
+                    return self.finish(state, path, 'submission_unknown', error.get('message') or '原任务结果待核对；保留排队回执接续，不要重新生成')
                 if status not in {'accepted', 'pending', 'published', 'running', 'deferred'}:
                     raise ValueError('未知排队状态：' + str(status))
                 if state.get('kind') == 'text':
